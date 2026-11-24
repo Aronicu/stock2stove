@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Camera,
   CameraOff,
+  ChevronDown,
+  ChevronUp,
   Film,
   Image as ImageIcon,
   Layers,
@@ -10,6 +12,7 @@ import {
   RefreshCw,
   RotateCcw,
   ShoppingBasket,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
@@ -141,7 +144,8 @@ export default function ScannerView({
   onRegisterWsSend,
   onLogEvent,
 }) {
-  const [inputMode, setInputMode] = useState('sample')
+  const [inputMode, setInputMode] = useState('camera')
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [selectedSample, setSelectedSample] = useState(BUILTIN_SAMPLES[0].value)
   const [selectedImageFile, setSelectedImageFile] = useState(null)
   const [selectedVideoFile, setSelectedVideoFile] = useState(null)
@@ -176,6 +180,7 @@ export default function ScannerView({
   })
 
   const videoRef = useRef(null)
+  const viewportCardRef = useRef(null)
   const overlayCanvasRef = useRef(null)
   const captureCanvasRef = useRef(null)
   const streamRef = useRef(null)
@@ -471,6 +476,12 @@ export default function ScannerView({
       setStreamTick(function bumpTick(t) { return t + 1 })
       setCameraActive(true)
       setCameraPaused(false)
+      setSettingsOpen(false)
+      window.requestAnimationFrame(function scrollViewportIntoView() {
+        if (!unmountedRef.current && viewportCardRef.current) {
+          viewportCardRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+        }
+      })
       openScanWebSocket()
 
       if (loopTimerRef.current) {
@@ -814,198 +825,220 @@ export default function ScannerView({
   const isGeminiAnalyzing = isGeminiMode && (wsInFlight || isProcessing)
   const hasBackendStatus = backendStatus.live_api !== null || Boolean(backendStatus.detector_backend)
 
+  let activeModeLabel = detectorMode
+  for (let i = 0; i < DETECTOR_MODES.length; i += 1) {
+    if (DETECTOR_MODES[i].value === detectorMode) {
+      activeModeLabel = DETECTOR_MODES[i].label
+      break
+    }
+  }
+  const confPct = Math.round(Number(confThreshold || 0) * 100)
+
   return (
     <div className="scanner-layout">
       <aside className="card controls-panel">
-        <div className="panel-heading">
-          <h2>Detector &amp; Input Controls</h2>
+        <div className="controls-header-row">
+          <h2>Scanner Controls</h2>
           <button
             type="button"
-            className="btn btn-ghost btn-sm"
+            className="btn btn-ghost btn-compact controls-reset-btn"
             onClick={handleResetClick}
             title="Reset session & clear excluded items"
           >
-            <RotateCcw size={15} />
-            <span>Reset Session</span>
+            <RotateCcw size={14} />
+            <span>Reset</span>
+          </button>
+          <button
+            type="button"
+            className={`settings-toggle-btn ${settingsOpen ? 'settings-toggle-btn-open' : ''}`}
+            aria-expanded={settingsOpen}
+            aria-controls="detector-settings-drawer"
+            onClick={function toggleSettingsDrawer() {
+              setSettingsOpen(function flipSettings(prev) { return !prev })
+            }}
+            title="Toggle detector settings"
+          >
+            <span className="settings-toggle-left">
+              <SlidersHorizontal size={14} />
+              <span>Settings</span>
+            </span>
+            <span className="settings-toggle-right">
+              <span className="settings-summary-text">{activeModeLabel} · {confPct}%</span>
+              {settingsOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+            </span>
           </button>
         </div>
+
+        {settingsOpen && (
+          <div id="detector-settings-drawer" className="settings-drawer">
+            <div className="control-group control-group-compact">
+              <span className="control-label">Detector Mode</span>
+              <div className="detector-chip-grid" role="group" aria-label="Detector mode switcher">
+                {DETECTOR_MODES.map(function renderDetectorChip(m) {
+                  const isSelected = detectorMode === m.value
+                  return (
+                    <button
+                      key={m.value}
+                      type="button"
+                      className={`detector-chip ${isSelected ? 'detector-chip-active' : ''}`}
+                      aria-pressed={isSelected}
+                      data-detector-mode={m.value}
+                      onClick={function selectDetectorChip() { onChangeDetectorMode(m.value) }}
+                      title={`${m.label} (${m.value})`}
+                    >
+                      {m.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="control-group control-group-compact">
+              <div className="slider-header">
+                <label htmlFor="conf-slider">Confidence Threshold</label>
+                <span className="mono-badge">{confPct}%</span>
+              </div>
+              <input
+                id="conf-slider"
+                type="range"
+                min="0.20"
+                max="0.85"
+                step="0.05"
+                value={confThreshold}
+                onChange={function handleSliderChange(e) { onChangeConfThreshold(parseFloat(e.target.value)) }}
+              />
+            </div>
+
+            <label className="toggle-row toggle-row-compact">
+              <input
+                type="checkbox"
+                checked={enableClahe}
+                onChange={function handleClaheCheck(e) { onToggleClahe(e.target.checked) }}
+              />
+              <span>Low-Light CLAHE Enhancement (&lt;100 lux)</span>
+            </label>
+          </div>
+        )}
 
         <div className="input-mode-grid" role="tablist" aria-label="Scanner input modes">
           <button
             type="button"
+            role="tab"
+            aria-selected={inputMode === 'camera'}
             className={`mode-chip ${inputMode === 'camera' ? 'mode-chip-active' : ''}`}
             onClick={function selectCam() { handleInputTabChange('camera') }}
           >
-            <Camera size={15} />
+            <Camera size={13} />
             <span>Camera</span>
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={inputMode === 'upload'}
             className={`mode-chip ${inputMode === 'upload' ? 'mode-chip-active' : ''}`}
             onClick={function selectUpload() { handleInputTabChange('upload') }}
           >
-            <Upload size={15} />
+            <Upload size={13} />
             <span>Upload</span>
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={inputMode === 'sample'}
             className={`mode-chip ${inputMode === 'sample' ? 'mode-chip-active' : ''}`}
             onClick={function selectSample() { handleInputTabChange('sample') }}
           >
-            <ImageIcon size={15} />
+            <ImageIcon size={13} />
             <span>Samples</span>
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={inputMode === 'video'}
             className={`mode-chip ${inputMode === 'video' ? 'mode-chip-active' : ''}`}
             onClick={function selectVideo() { handleInputTabChange('video') }}
           >
-            <Film size={15} />
+            <Film size={13} />
             <span>Video</span>
           </button>
         </div>
 
-        <div className="control-group">
-          <label htmlFor="detector-mode-select">Detector Mode</label>
-          <div className="detector-chip-grid" role="group" aria-label="Quick detector mode switcher">
-            {DETECTOR_MODES.map(function renderDetectorChip(m) {
-              const isSelected = detectorMode === m.value
-              return (
-                <button
-                  key={m.value}
-                  type="button"
-                  className={`detector-chip ${isSelected ? 'detector-chip-active' : ''}`}
-                  aria-pressed={isSelected}
-                  data-detector-mode={m.value}
-                  onClick={function selectDetectorChip() { onChangeDetectorMode(m.value) }}
-                  title={`${m.label} (${m.value})`}
-                >
-                  {m.label}
-                </button>
-              )
-            })}
-          </div>
-          <select
-            id="detector-mode-select"
-            value={detectorMode}
-            onChange={function handleModeSelect(e) { onChangeDetectorMode(e.target.value) }}
-          >
-            {DETECTOR_MODES.map(function renderModeOption(m) {
-              return (
-                <option key={m.value} value={m.value}>
-                  {m.label} ({m.value})
-                </option>
-              )
-            })}
-          </select>
-        </div>
-
-        <div className="control-group">
-          <div className="slider-header">
-            <label htmlFor="conf-slider">Confidence Threshold</label>
-            <span className="mono-badge">{Math.round(confThreshold * 100)}%</span>
-          </div>
-          <input
-            id="conf-slider"
-            type="range"
-            min="0.20"
-            max="0.85"
-            step="0.05"
-            value={confThreshold}
-            onChange={function handleSliderChange(e) { onChangeConfThreshold(parseFloat(e.target.value)) }}
-          />
-        </div>
-
-        <label className="toggle-row">
-          <input
-            type="checkbox"
-            checked={enableClahe}
-            onChange={function handleClaheCheck(e) { onToggleClahe(e.target.checked) }}
-          />
-          <span>Low-Light CLAHE Enhancement (&lt;100 lux)</span>
-        </label>
-
-        <div className="divider" />
-
         {inputMode === 'camera' && (
-          <div className="input-action-box">
-            <p className="helper-text">
-              Streams webcam frames over WebSocket <code>/ws/scan</code> with real-time temporal bounding boxes.
-            </p>
-            <div className="facing-switch-row" role="group" aria-label="Camera lens">
-              <button
-                type="button"
-                className={`facing-chip ${facingMode === 'environment' ? 'facing-chip-active' : ''}`}
-                aria-pressed={facingMode === 'environment'}
-                onClick={function pickRearCamera() { handleSelectFacingMode('environment') }}
-              >
-                Rear Camera
-              </button>
-              <button
-                type="button"
-                className={`facing-chip ${facingMode === 'user' ? 'facing-chip-active' : ''}`}
-                aria-pressed={facingMode === 'user'}
-                onClick={function pickFrontCamera() { handleSelectFacingMode('user') }}
-              >
-                Front Camera
-              </button>
-            </div>
-            <div className="action-row">
-              {!cameraActive ? (
+          <div className="input-action-box input-action-box-compact">
+            {!cameraActive ? (
+              <div className="camera-action-bar">
                 <button
                   type="button"
-                  className="btn btn-primary btn-full"
+                  className="btn btn-primary camera-start-btn"
                   onClick={function clickStartCam() { startLiveCamera(facingMode) }}
                 >
-                  <Camera size={17} />
+                  <Camera size={16} />
                   <span>Start Live Camera</span>
                 </button>
-              ) : (
-                <>
+                <div className="facing-toggle-compact" role="group" aria-label="Camera lens">
                   <button
                     type="button"
-                    className="btn btn-danger"
-                    onClick={stopCameraAndSocket}
+                    className={`facing-pill-btn ${facingMode === 'environment' ? 'facing-pill-btn-active' : ''}`}
+                    aria-pressed={facingMode === 'environment'}
+                    onClick={function pickRearCamera() { handleSelectFacingMode('environment') }}
                   >
-                    <CameraOff size={16} />
-                    <span>Stop</span>
+                    Rear
                   </button>
                   <button
                     type="button"
-                    className="btn btn-secondary"
-                    onClick={function togglePauseClick() { setCameraPaused(function flip(p) { return !p }) }}
+                    className={`facing-pill-btn ${facingMode === 'user' ? 'facing-pill-btn-active' : ''}`}
+                    aria-pressed={facingMode === 'user'}
+                    onClick={function pickFrontCamera() { handleSelectFacingMode('user') }}
                   >
-                    {cameraPaused ? <Play size={16} /> : <Pause size={16} />}
-                    <span>{cameraPaused ? 'Resume' : 'Pause'}</span>
+                    Front
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={function flipCamClick() {
-                      handleSelectFacingMode(facingMode === 'environment' ? 'user' : 'environment')
-                    }}
-                    title="Switch between rear and front camera"
-                  >
-                    <RefreshCw size={16} />
-                    <span>{facingMode === 'environment' ? 'Front' : 'Rear'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={isProcessing}
-                    onClick={handleWebcamSnapshotDetect}
-                  >
-                    <Sparkles size={16} />
-                    <span>Snapshot</span>
-                  </button>
-                </>
-              )}
-            </div>
+                </div>
+              </div>
+            ) : (
+              <div className="camera-live-bar">
+                <button
+                  type="button"
+                  className="btn btn-danger btn-compact"
+                  onClick={stopCameraAndSocket}
+                >
+                  <CameraOff size={14} />
+                  <span>Stop</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-compact"
+                  onClick={function togglePauseClick() { setCameraPaused(function flip(p) { return !p }) }}
+                >
+                  {cameraPaused ? <Play size={14} /> : <Pause size={14} />}
+                  <span>{cameraPaused ? 'Resume' : 'Pause'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-compact"
+                  onClick={function flipCamClick() {
+                    handleSelectFacingMode(facingMode === 'environment' ? 'user' : 'environment')
+                  }}
+                  title="Switch between rear and front camera"
+                >
+                  <RefreshCw size={14} />
+                  <span>{facingMode === 'environment' ? 'Front' : 'Rear'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-compact"
+                  disabled={isProcessing}
+                  onClick={handleWebcamSnapshotDetect}
+                >
+                  <Sparkles size={14} />
+                  <span>Snapshot</span>
+                </button>
+              </div>
+            )}
           </div>
         )}
 
         {inputMode === 'upload' && (
-          <div className="input-action-box">
+          <div className="input-action-box input-action-box-compact">
             <label htmlFor="image-upload-input">Upload Pantry / Fridge Image</label>
             <input
               id="image-upload-input"
@@ -1017,18 +1050,18 @@ export default function ScannerView({
             />
             <button
               type="button"
-              className="btn btn-primary btn-full"
+              className="btn btn-primary btn-full btn-action-compact"
               disabled={isProcessing}
               onClick={handleUploadImageSubmit}
             >
-              <Upload size={16} />
+              <Upload size={15} />
               <span>{isProcessing ? 'Detecting...' : 'Detect Uploaded Image'}</span>
             </button>
           </div>
         )}
 
         {inputMode === 'sample' && (
-          <div className="input-action-box">
+          <div className="input-action-box input-action-box-compact">
             <label htmlFor="sample-select">Built-In Pantry Sample</label>
             <select
               id="sample-select"
@@ -1045,18 +1078,18 @@ export default function ScannerView({
             </select>
             <button
               type="button"
-              className="btn btn-primary btn-full"
+              className="btn btn-primary btn-full btn-action-compact"
               disabled={isProcessing}
               onClick={handleSampleDetectSubmit}
             >
-              <ImageIcon size={16} />
+              <ImageIcon size={15} />
               <span>{isProcessing ? 'Detecting...' : 'Detect Sample Image'}</span>
             </button>
           </div>
         )}
 
         {inputMode === 'video' && (
-          <div className="input-action-box">
+          <div className="input-action-box input-action-box-compact">
             <label htmlFor="video-upload-input">Upload Pantry Video Clip (.mp4)</label>
             <input
               id="video-upload-input"
@@ -1068,11 +1101,11 @@ export default function ScannerView({
             />
             <button
               type="button"
-              className="btn btn-primary btn-full"
+              className="btn btn-primary btn-full btn-action-compact"
               disabled={isProcessing}
               onClick={handleVideoUploadSubmit}
             >
-              <Film size={16} />
+              <Film size={15} />
               <span>{isProcessing ? 'Analyzing Clip...' : 'Analyze Video Clip'}</span>
             </button>
           </div>
@@ -1083,74 +1116,51 @@ export default function ScannerView({
             {errorMessage}
           </div>
         )}
+      </aside>
 
-        <div className="basket-mini-summary">
-          <div className="basket-mini-header">
-            <span className="mini-title">
-              <ShoppingBasket size={16} />
-              <span>Confirmed Basket ({basketItems.length})</span>
-            </span>
-            <button
-              type="button"
-              className="link-btn"
-              onClick={onGoToBasket}
-            >
-              Open Basket
-            </button>
-          </div>
-          {basketItems.length === 0 ? (
-            <p className="helper-text">Scan food items to build your verified basket.</p>
-          ) : (
-            <div className="mini-chips-wrap">
-              {basketItems.map(function renderMiniChip(item) {
-                const cropSrc = formatCropDataUrl(item.crop_jpeg_b64)
-                const chipKey = item.item_key || item.class_id
-                return (
-                  <span key={chipKey} className="mini-chip">
-                    {cropSrc && <img src={cropSrc} alt={item.display_name} className="mini-chip-img" />}
-                    <span>{item.display_name} x{item.count}</span>
-                  </span>
-                )
-              })}
-            </div>
-          )}
+      <aside className="card basket-mini-summary">
+        <div className="basket-mini-header">
+          <span className="mini-title">
+            <ShoppingBasket size={16} />
+            <span>Confirmed Basket ({basketItems.length})</span>
+          </span>
           <button
             type="button"
-            className="btn btn-accent btn-full"
-            disabled={basketItems.length === 0}
-            onClick={onGenerateRecipes}
+            className="link-btn"
+            onClick={onGoToBasket}
           >
-            <Sparkles size={16} />
-            <span>Generate Recipes ({basketItems.length})</span>
+            Open Basket
           </button>
         </div>
+        {basketItems.length === 0 ? (
+          <p className="helper-text">Scan food items to build your verified basket.</p>
+        ) : (
+          <div className="mini-chips-wrap">
+            {basketItems.map(function renderMiniChip(item) {
+              const cropSrc = formatCropDataUrl(item.crop_jpeg_b64)
+              const chipKey = item.item_key || item.class_id
+              return (
+                <span key={chipKey} className="mini-chip">
+                  {cropSrc && <img src={cropSrc} alt={item.display_name} className="mini-chip-img" />}
+                  <span>{item.display_name} x{item.count}</span>
+                </span>
+              )
+            })}
+          </div>
+        )}
+        <button
+          type="button"
+          className="btn btn-accent btn-full"
+          disabled={basketItems.length === 0}
+          onClick={onGenerateRecipes}
+        >
+          <Sparkles size={16} />
+          <span>Generate Recipes ({basketItems.length})</span>
+        </button>
       </aside>
 
       <section className="scanner-stage-col">
-        <div className="hud-strip">
-          <div className="hud-card">
-            <span className="hud-label">Detections</span>
-            <strong className="hud-value">{activeStats.count}</strong>
-          </div>
-          <div className="hud-card">
-            <span className="hud-label">Latency</span>
-            <strong className="hud-value">{Number(activeStats.inferenceMs || 0).toFixed(1)} ms</strong>
-          </div>
-          <div className="hud-card">
-            <span className="hud-label">Throughput</span>
-            <strong className="hud-value">{Number(activeStats.fps || 0).toFixed(1)} FPS</strong>
-          </div>
-          <div className="hud-card">
-            <span className="hud-label">Edge Density</span>
-            <strong className="hud-value">{Number(activeStats.diag.edge_density_pct || 0).toFixed(1)}%</strong>
-          </div>
-          <div className="hud-card">
-            <span className="hud-label">ORB Keypoints</span>
-            <strong className="hud-value">{activeStats.diag.orb_keypoints || 0}</strong>
-          </div>
-        </div>
-
-        <div className="card viewport-card">
+        <div className="card viewport-card" ref={viewportCardRef}>
           <div className="viewport-header">
             <div className="viewport-title-row">
               <h2>
@@ -1204,9 +1214,17 @@ export default function ScannerView({
               )}
               {!cameraActive ? (
                 <div className="stage-placeholder">
-                  <Camera size={42} />
+                  <Camera size={36} />
                   <h3>Webcam Ready</h3>
-                  <p>Click &ldquo;Start Live Camera&rdquo; to stream frames and draw live green/amber detections.</p>
+                  <p>Stream frames for live green/amber food detection.</p>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-stage-start"
+                    onClick={function clickStageStartCam() { startLiveCamera(facingMode) }}
+                  >
+                    <Camera size={16} />
+                    <span>Start Live Camera</span>
+                  </button>
                 </div>
               ) : (
                 <div className="camera-stage" style={{ aspectRatio: videoAspect }}>
@@ -1260,13 +1278,36 @@ export default function ScannerView({
                 </>
               ) : (
                 <div className="stage-placeholder">
-                  <ImageIcon size={42} />
+                  <ImageIcon size={36} />
                   <h3>No Frame Analyzed Yet</h3>
                   <p>Run a built-in pantry sample, upload an image, or analyze a video clip.</p>
                 </div>
               )}
             </div>
           )}
+        </div>
+
+        <div className="hud-strip">
+          <div className="hud-card">
+            <span className="hud-label">Detections</span>
+            <strong className="hud-value">{activeStats.count}</strong>
+          </div>
+          <div className="hud-card">
+            <span className="hud-label">Latency</span>
+            <strong className="hud-value">{Number(activeStats.inferenceMs || 0).toFixed(1)} ms</strong>
+          </div>
+          <div className="hud-card">
+            <span className="hud-label">Throughput</span>
+            <strong className="hud-value">{Number(activeStats.fps || 0).toFixed(1)} FPS</strong>
+          </div>
+          <div className="hud-card">
+            <span className="hud-label">Edge Density</span>
+            <strong className="hud-value">{Number(activeStats.diag.edge_density_pct || 0).toFixed(1)}%</strong>
+          </div>
+          <div className="hud-card">
+            <span className="hud-label">ORB Keypoints</span>
+            <strong className="hud-value">{activeStats.diag.orb_keypoints || 0}</strong>
+          </div>
         </div>
 
         <div className="card detections-card">
